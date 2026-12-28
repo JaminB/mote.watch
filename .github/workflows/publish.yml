@@ -1,0 +1,66 @@
+name: Publish mote.watch
+
+# Puts the newest commit of JaminB/mote's main whose CI passed (tests, build, deploy) on mote.watch.
+# No secret: it reads a public repository and publishes only here.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: pick
+        name: Newest commit of Mote that passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ github.event_name != 'schedule' }}
+        run: |
+          sha=$(gh api 'repos/JaminB/mote/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1' --jq '.workflow_runs[0].head_sha // empty')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::no passed commit found'; exit 1; }
+          live=$(curl -fsS -m 20 'https://mote.watch/commit.txt' 2>/dev/null | head -c 40 || true)
+          echo "passed $sha, live ${live:-none}"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ "$sha" != "$live" ] || [ "$FORCE" = true ]; then echo 'go=true' >> "$GITHUB_OUTPUT"; fi
+      - if: steps.pick.outputs.go == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: JaminB/mote
+          ref: ${{ steps.pick.outputs.sha }}
+          persist-credentials: false
+      - if: steps.pick.outputs.go == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # The build only copies files, so no package is installed.
+      - if: steps.pick.outputs.go == 'true'
+        env:
+          SHA: ${{ steps.pick.outputs.sha }}
+        run: |
+          node scripts/build.mjs
+          printf '%s\n' "$SHA" > dist/commit.txt
+      - if: steps.pick.outputs.go == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      - if: steps.pick.outputs.go == 'true'
+        id: deploy
+        uses: actions/deploy-pages@v5
