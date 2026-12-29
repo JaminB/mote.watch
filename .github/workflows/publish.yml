@@ -56,6 +56,8 @@ jobs:
           SHA: ${{ steps.pick.outputs.sha }}
         run: |
           node scripts/build.mjs
+          # a fixed file by which a bridge measures how fast a proxy is; older commits have no such script
+          if [ -f scripts/speed-file.mjs ]; then node scripts/speed-file.mjs dist; fi
           printf '%s\n' "$SHA" > dist/commit.txt
       - if: steps.pick.outputs.go == 'true'
         uses: actions/upload-pages-artifact@v5
